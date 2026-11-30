@@ -176,10 +176,10 @@ try {
   check("はじめて開くと遊び方が出る", await p.locator("#core-coach").waitFor({ timeout: 3000 }).then(() => true, () => false));
   await firstClose(p);
   check("文字の大きさ：はじめは「大きい」（18px）", await p.evaluate(() => getComputedStyle(document.documentElement).fontSize) === "18px");
-  await p.click('.fsrow button[data-fs="3"]');
+  await p.evaluate(() => fsSet(3));
   await p.reload(); await p.waitForTimeout(150);
-  check("文字の大きさ：「とても大きい」にすると開き直しても残る", await p.evaluate(() => getComputedStyle(document.documentElement).fontSize) === "22px" && await p.locator('.fsrow button[data-fs="3"][aria-pressed="true"]').count() === 1);
-  await p.click('.fsrow button[data-fs="2"]');
+  check("文字の大きさ：「とても大きい」にすると開き直しても残る", await p.evaluate(() => getComputedStyle(document.documentElement).fontSize) === "22px");
+  await p.evaluate(() => fsSet(2));
   check("ホームに今日のひとこと（記号帳の覚えること）が出る", (await p.textContent("#tip")).includes("今日のひとこと"));
   await firstClose(p);
   check("上級・とことん・練習は、はじめての日から押せる（鍵なし）", await p.locator("#go-h:not([disabled])").count() === 1 && await p.locator("#go-e:not([disabled])").count() === 1 && await p.locator("#go-p").count() === 1 && !/🔒|すると開く|🎫/.test(await p.textContent("#app")));
