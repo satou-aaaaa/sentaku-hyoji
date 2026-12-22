@@ -239,10 +239,37 @@
           opts: opts(R, a, [say(T, B), say(T, b), say(t, B), say(30 === t ? 40 : 30, b)]),
           why: `シャツは${a1.t}℃まで・${STR[a1.b]}、セーターは${a2.t}℃まで・${STR[a2.b]}。どちらも守れるのは${a}です。`, src: "P" };
       } },
+    // ===== 2026-12-24 から足したむずかしい（since）。記号の表は今までと同じで、読む記号の組み合わせだけをふやした =====
+    { id: "tag_sen", lv: 2, cat: "タグ", name: "タグを読む：洗い方と漂白", since: "2026-12-24", look: "おけ（温度と線）と三角（斜めの線・×）を両方見ましょう。",
+      note: "家で洗うときは、おけの記号（温度の上限・下の線）と、三角の記号（漂白）を両方読む。",
+      make(R) {
+        const w = one(R, of("wash")), b = one(R, of("bleach")), say = (x, y) => `${mean(x)}。${mean(y)}`, a = say(w, b), ws = [];
+        for (const x of of("wash")) if (symKey(x) !== symKey(w) && ((x.t === w.t) || (x.b === w.b && !!x.hand === !!w.hand && !!x.no === !!w.no))) ws.push(say(x, b));
+        for (const y of of("bleach")) if (y.v !== b.v) ws.push(say(w, y));
+        return { scene: "洗う前に、タグの洗い方と漂白の記号を見た。", syms: [w, b], tag: true, ask: "家で洗うなら？", ans: a, opts: opts(R, a, shuffle(R, ws)),
+          why: `${shape(w)}は「${mean(w)}」、${shape(b)}は「${mean(b)}」です。`, src: "P" };
+      } },
+    { id: "tag_fin", lv: 2, cat: "タグ", name: "タグを読む：アイロンとクリーニング", since: "2026-12-24", look: "アイロンの点（温度）と、丸の中の文字（P・F・W）を両方見ましょう。",
+      note: "仕上げは、アイロンの記号（点の数＝温度の上限・×）と、クリーニング店の記号（丸の中の P・F・W）を両方読む。",
+      make(R) {
+        const wetOnly = one(R, [false, true]), g = wetOnly ? "wet" : "pro", ir = one(R, of("iron")), cl = one(R, of(g)), say = (x, y) => `${mean(x)}。${mean(y)}`, a = say(ir, cl), ws = [];
+        for (const x of of("iron")) if (symKey(x) !== symKey(ir) && (x.no || ir.no || Math.abs(x.d - ir.d) === 1)) ws.push(say(x, cl));
+        for (const y of of(g)) if (symKey(y) !== symKey(cl)) ws.push(say(ir, y));
+        return { scene: "仕上げの前に、アイロンとクリーニングの記号を見た。", syms: [ir, cl], tag: true, ask: "どう仕上げる？", ans: a, opts: opts(R, a, shuffle(R, ws)),
+          why: `${shape(ir)}は「${mean(ir)}」、${shape(cl)}は「${mean(cl)}」です。`, src: "P" };
+      } },
+    { id: "tag_cnt", lv: 2, cat: "タグ", name: "タグを読む：×の数", since: "2026-12-24", look: "おけ・三角・四角・アイロン・丸に×がないか、7つの記号を順に見ましょう。",
+      note: "タグの7つの記号のうち、×のついた記号の数だけ「できないこと」の分野がある。干し方（四角の中の線）には×はない。",
+      make(R) {
+        const tag = tagWhere(R, (t) => { const n = t.filter((x) => x.no || x.v === "no").length; return n >= 1 && n <= 6; }), n = tag.filter((x) => x.no || x.v === "no").length, a = `${n}つ`;
+        const ws = [n - 2, n - 1, n + 1, n + 2].filter((v) => v >= 0 && v <= 7).map((v) => `${v}つ`);
+        return { scene: "服のタグを見た。記号は7つ。", syms: tag, tag: true, ask: "×のついた記号は、いくつ？", ans: a, opts: opts(R, a, shuffle(R, ws)),
+          why: `×がついているのは${tag.filter((x) => x.no || x.v === "no").map(shape).join("・")}の${n}つです。`, src: "P" };
+      } },
   ];
 
   const BY = Object.fromEntries(KINDS.map((k) => [k.id, k]));
-  const kindsOf = (lv) => KINDS.filter((k) => k.lv === lv).map((k) => k.id);
+  const kindsOf = (lv, date) => KINDS.filter((k) => k.lv === lv && (!date || !k.since || k.since <= date)).map((k) => k.id); // since の種類は、その日から今日の問題・上級に出す（過去の日の問題を変えない）
 
   function seedOf(str) { let h = 2166136261; for (const ch of String(str)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
   function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -257,14 +284,21 @@
   // 同じ問題かを見分ける印（記号・答えが同じなら、選び肢の並びがちがっても同じ問題）
   const keyOf = (P) => JSON.stringify([P.kind, P.scene, P.syms || null, P.ans]);
 
+  // part:hardPick:begin（shared-workflows の template/parts/data/hardPick.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
+  function hardPick(date, pool, extra, n) { const ord = (a) => a.slice().sort((x, y) => seedOf("hard-order:" + x) - seedOf("hard-order:" + y)), p = ord(pool), e = ord(extra || []); while (p.length < 2 * n && e.length) p.push(e.shift()); const s = (Math.floor(Date.parse(date) / 864e5) * n) % p.length; return Array.from({ length: Math.min(n, p.length) }, (_, i) => p[(s + i) % p.length]); }
+  // part:hardPick:end
+  // 2026-12-24 から上級の種類は前の日と重ならないよう回して選ぶ（上級が4種類で前の日と77%同じだった。種類を足して7つにした）。今日のむずかしい1問は上級の3種類のほかから選ぶ。過去の日の問題は変えない
+  const HARD_ROT_FROM = "2026-12-24";
+  const hardWin = (date) => hardPick(date, kindsOf(2, date), kindsOf(1, date), 3);
   // 今日の5問（やさしい2・ふつう2・むずかしい1）。種類は重ねない
   function dailyTags(date) {
-    const R = rng(seedOf("day:" + date)), e = pickN(R, kindsOf(0), 2), n = pickN(R, kindsOf(1), 2), h = pickN(R, kindsOf(2), 1);
+    const R = rng(seedOf("day:" + date)), e = pickN(R, kindsOf(0), 2), n = pickN(R, kindsOf(1), 2), h = pickN(R, date >= HARD_ROT_FROM ? kindsOf(2, date).filter((x) => !hardWin(date).includes(x)) : kindsOf(2, date), 1);
     return [...e, ...n, ...h].map((id, i) => `${id}|${date}:d${i}`);
   }
   // 上級の3問（むずかしいだけ・今日の5問のむずかしいとは別の種類）
   function hardTags(date) {
-    const dh = dailyTags(date)[4].split("|")[0], R = rng(seedOf("hard:" + date)), h = pickN(R, kindsOf(2).filter((x) => x !== dh), 3);
+    if (date >= HARD_ROT_FROM) return hardWin(date).map((id, i) => `${id}|${date}:h${i}`);
+    const dh = dailyTags(date)[4].split("|")[0], R = rng(seedOf("hard:" + date)), h = pickN(R, kindsOf(2, date).filter((x) => x !== dh), 3);
     return h.map((id, i) => `${id}|${date}:h${i}`);
   }
 
