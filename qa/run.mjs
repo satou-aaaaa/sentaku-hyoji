@@ -53,6 +53,9 @@ function expect(P) {
     case "both": return `${s.t}℃まで・${STRW[s.b]}洗い方`;
     case "pair": { const [x, y] = P.syms; return `${Math.min(x.t, y.t)}℃まで・${STRW[Math.max(x.b, y.b)]}洗い方`; }
     case "tag_ok": case "tag_ng": { const f = forbidden(P.syms), want = P.kind === "tag_ng"; const hit = P.opts.filter((o) => f.has(o) === want); return hit.length === 1 ? hit[0] : "答えが1つでない:" + hit.length; }
+    case "tag_sen": { const [w, b] = P.syms; return `${meanQA(w)}。${meanQA(b)}`; }
+    case "tag_fin": { const [ir, c] = P.syms; return `${meanQA(ir)}。${meanQA(c)}`; }
+    case "tag_cnt": return `${P.syms.filter((x) => x.no || x.v === "no").length}つ`;
     case "tag_dry": { const [tu, d] = P.syms; return `${tu.no ? "乾燥機は使わず" : tu.d === 2 ? "乾燥機を使ってよい。干すなら" : "乾燥機は低い温度なら使える。干すなら"}、${meanQA(d)}`; }
   }
   return "知らない種類";
@@ -88,7 +91,7 @@ function expect(P) {
   check("問題：どの種類も3通り以上出る", few.length === 0, few.join(","));
   const total = G.KINDS.reduce((a, k) => a + seen[k.id].size, 0);
   check("問題：ちがう問題が300種類以上（好きなだけ遊べるように。shared-workflows game-dev.md F6）", total >= 300, total);
-  check("問題：種類は15（やさしい6・ふつう5・むずかしい4）", G.KINDS.length === 15 && [0, 1, 2].map((l) => G.kindsOf(l).length).join() === "6,5,4");
+  check("問題：種類は18（やさしい6・ふつう5・むずかしい7。むずかしい3つは 2026-12-24 から）", G.KINDS.length === 18 && [0, 1, 2].map((l) => G.kindsOf(l).length).join() === "6,5,7" && G.kindsOf(2, "2026-12-23").length === 4 && G.kindsOf(2, "2026-12-24").length === 7);
   const longWhy = [], longLook = [];
   for (const k of G.KINDS) for (let s = 0; s < 200; s++) { const P = G.make(`${k.id}|len${s}`); if ([...P.why].length > 160) longWhy.push(k.id); if ([...k.look].length > 45) longLook.push(k.id); }
   check("「なぜ」は160字以内・ヒントは45字以内（やさしい日本語。一文を短く）", !longWhy.length && !longLook.length, [...new Set(longWhy.concat(longLook))].join(","));
@@ -96,19 +99,20 @@ function expect(P) {
 }
 {
   // 今日の5問・上級の組み方（3年分）
-  const bad = [], cover = new Set(); let sameAsPrev = 0, prev = "";
+  const bad = [], cover = new Set(); let sameAsPrev = 0, prev = "", prevHk = [];
   const d0 = Date.parse("2026-11-07");
   for (let i = 0; i < 365 * 3; i++) {
     const d = new Date(d0 + i * 864e5).toISOString().slice(0, 10), dl = G.dailyTags(d), hl = G.hardTags(d);
     const dk = dl.map((t) => t.split("|")[0]), hk = hl.map((t) => t.split("|")[0]);
     if (dl.length !== 5 || new Set(dk).size !== 5 || dk.map((k) => G.BY[k].lv).join() !== "0,0,1,1,2") bad.push(d + " 今日");
-    if (hl.length !== 3 || new Set(hk).size !== 3 || hk.some((k) => G.BY[k].lv !== 2) || hk.includes(dk[4])) bad.push(d + " 上級");
+    if (hl.length !== 3 || new Set(hk).size !== 3 || (d >= "2026-12-24" ? hk.filter((k) => G.BY[k].lv === 2).length < 2 || hk.some((k) => G.BY[k].lv < 1) : hk.some((k) => G.BY[k].lv !== 2)) || hk.includes(dk[4]) || (d > "2026-12-24" && prevHk.some((k) => hk.includes(k)))) bad.push(d + " 上級");
+    prevHk = hk;
     if (JSON.stringify(dl) !== JSON.stringify(G.dailyTags(d))) bad.push(d + " 同じにならない");
     if (dk.join() === prev) sameAsPrev++; prev = dk.join();
-    if (i < 60) [...dk, ...hk].forEach((k) => cover.add(k));
+    if (i < 60 || (d >= "2026-12-24" && d < "2027-02-22")) [...dk, ...hk].forEach((k) => cover.add(k));
   }
   check("今日の5問（やさしい2・ふつう2・むずかしい1、種類は重ねない）と上級（むずかしい3・今日のむずかしいと別）を3年分作れる", bad.length === 0, bad.slice(0, 5).join(","));
-  check("2か月のうちに15種類が全部出る・前の日と同じ組の日が少ない", cover.size === 15 && sameAsPrev < 20, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
+  check("2か月のうちに18種類が全部出る・前の日と同じ組の日が少ない", cover.size === 18 && sameAsPrev < 20, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
 }
 
 // ---- 2. ファイルの中身 ----
